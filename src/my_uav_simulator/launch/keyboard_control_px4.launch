@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<launch>
+    <!-- 
+    PX4 Keyboard Control Launch File
+    
+    This launch file starts the keyboard control node for PX4-based UAV simulation.
+    The node automatically switches to OFFBOARD mode and arms the drone.
+    
+    Usage:
+        roslaunch my_uav_simulator keyboard_control_px4.launch
+    
+    Parameters:
+        - cruise_height: Target altitude for cruising (default: 2.0m)
+        - cruise_speed: Linear velocity for movement (default: 0.5m/s)
+        - yaw_rate: Angular velocity for rotation (default: 0.5rad/s)
+        - altitude_rate: Vertical velocity for altitude changes (default: 0.3m/s)
+    -->
+    
+    <!-- Parameters -->
+    <arg name="cruise_height" default="2.0" />
+    <arg name="cruise_speed" default="0.5" />
+    <arg name="yaw_rate" default="0.5" />
+    <arg name="altitude_rate" default="0.3" />
+    
+    <!-- Keyboard Control Node -->
+    <node name="keyboard_control_px4" pkg="my_uav_simulator" type="keyboard_control_px4.py" output="screen">
+        <param name="cruise_height" value="$(arg cruise_height)" />
+        <param name="cruise_speed" value="$(arg cruise_speed)" />
+        <param name="yaw_rate" value="$(arg yaw_rate)" />
+        <param name="altitude_rate" value="$(arg altitude_rate)" />
+    </node>
+    
+</launch>

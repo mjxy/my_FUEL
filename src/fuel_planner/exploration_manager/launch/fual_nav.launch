@@ -1,0 +1,19 @@
+<launch>
+  <!-- Generic options -->
+  <arg name="use_sim_time" default="false" />
+  <arg name="namespace" default="" />
+
+  <param name="use_sim_time" value="$(arg use_sim_time)" />
+
+
+  <!-- <node pkg="exploration_manager" type="fual_nav" name="fual_nav" output="screen"> -->
+      <!-- Add remaps or parameters here if needed -->
+  <!-- </node> -->
+  <node pkg="exploration_manager" type="AutoExploration_node" name="AutoExploration_node" output="screen" />
+
+
+  <rosparam file="$(find tracking_controller)/cfg/controller_param.yaml" ns="controller"/>
+  <node pkg="tracking_controller" type="tracking_controller_node" name="tracking_controller_node" output="screen" />
+  <node name="rvizvisualisation" pkg="rviz" type="rviz" output="log" args="-d $(find my_uav_simulator)/rviz/FUEL.rviz" />
+
+</launch>

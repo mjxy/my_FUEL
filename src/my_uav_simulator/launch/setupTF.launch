@@ -1,0 +1,16 @@
+<launch>
+	<arg name="pose_topic" default="/CERLAB/quadcopter/pose"/>
+	<node name="quadcopterTF" pkg="my_uav_simulator" type="quadcopterTFBroadcaster" args="$(arg pose_topic)" output="screen"/>
+	<node pkg="tf" type="static_transform_publisher" name="baselink_cameralink"
+      args="0.09 0.0 0.095 0 0 0 base_link camera_init 1000" />
+	<node pkg="tf" type="static_transform_publisher" name="baselink_lidarlink"
+      args="0 0 0.075 0 0 0 base_link lidar_link 1000" />
+	<node pkg="tf" type="static_transform_publisher" name="baselink_imulink"
+        args="0 0 0 0 0 0 base_link imu_link 1000" />
+      <node pkg="tf" type="static_transform_publisher" name="baselink_myimulink"
+        args="0 0 0 0 0 0 base_link my_imu_link 1000" />	    
+      <node pkg="tf" type="static_transform_publisher" name="tf_53" 
+      args="0 0 0 0 0 0 world navigation 100" />
+      <node pkg="tf" type="static_transform_publisher" name="map_world" 
+      args="0 0 0 0 0 0 world map 100" />
+</launch>

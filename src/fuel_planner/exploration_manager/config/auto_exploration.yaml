@@ -1,0 +1,15 @@
+# AutoExploration Configuration
+
+# Flight base parameters
+takeoff_height: 1.0  # meters
+
+# Trajectory parameters
+desired_velocity: 0.5  # m/s
+desired_acceleration: 2.0  # m/s^2
+desired_angular_velocity: 0.5  # rad/s
+
+# Data recording
+trajectory_info_save_path: "~/rosbag_exploration_info"
+
+# Initial scan (rotate 360 degrees at start)
+initial_scan: false
