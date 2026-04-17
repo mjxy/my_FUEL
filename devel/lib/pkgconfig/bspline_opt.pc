@@ -1,0 +1,8 @@
+prefix=/home/muye/catkin_ws/FUEL9/devel
+
+Name: bspline_opt
+Description: Description of bspline_opt
+Version: 0.0.0
+Cflags: -I/home/muye/catkin_ws/FUEL9/src/fuel_planner/bspline_opt/include
+Libs: -L${prefix}/lib -lbspline_opt
+Requires: plan_env active_perception

@@ -1,0 +1,8 @@
+prefix=/home/muye/catkin_ws/FUEL9/devel
+
+Name: obj_det
+Description: Description of obj_det
+Version: 0.0.0
+Cflags: -I/home/muye/catkin_ws/FUEL9/devel/include
+Libs: -L${prefix}/lib 
+Requires: cv_bridge rospy sensor_msgs std_msgs geometry_msgs message_runtime

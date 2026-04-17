@@ -1,0 +1,10 @@
+(cl:defpackage obj_det-srv
+  (:use )
+  (:export
+   "REQUESTDECISION"
+   "<REQUESTDECISION-REQUEST>"
+   "REQUESTDECISION-REQUEST"
+   "<REQUESTDECISION-RESPONSE>"
+   "REQUESTDECISION-RESPONSE"
+  ))
+

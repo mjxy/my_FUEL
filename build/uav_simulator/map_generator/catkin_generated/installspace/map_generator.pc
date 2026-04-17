@@ -1,0 +1,8 @@
+prefix=/home/muye/catkin_ws/FUEL9/install
+
+Name: map_generator
+Description: Description of map_generator
+Version: 0.0.0
+Cflags: 
+Libs: -L${prefix}/lib 
+Requires: 

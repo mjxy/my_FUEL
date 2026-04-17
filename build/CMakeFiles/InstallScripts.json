@@ -1,0 +1,35 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/muye/catkin_ws/FUEL9/build/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/quadrotor_msgs/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/cmake_utils/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/utils/lkh_tsp_solver/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/map_generator/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/plan_env/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/bspline/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/path_searching/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/active_perception/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/bspline_opt/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/poly_traj/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/poscmd_2_odom/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/pose_utils/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/obj_det/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/region_semantic_locator/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/so3_disturbance_generator/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/odom_visualization/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/local_sensing/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/so3_control/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/multi_map_server/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/tracking_controller/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/traj_utils/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/plan_manage/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/exploration_manager/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/uav_utils/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/so3_quadrotor_simulator/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/my_uav_simulator/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/rviz_plugins/cmake_install.cmake",
+		"/home/muye/catkin_ws/FUEL9/build/fuel_planner/waypoint_generator/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

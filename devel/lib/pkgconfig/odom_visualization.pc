@@ -1,0 +1,8 @@
+prefix=/home/muye/catkin_ws/FUEL9/devel
+
+Name: odom_visualization
+Description: Description of odom_visualization
+Version: 0.0.0
+Cflags: 
+Libs: -L${prefix}/lib 
+Requires: 
