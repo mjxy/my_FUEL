@@ -67,7 +67,7 @@ include uav_simulator/Utils/quadrotor_msgs/CMakeFiles/_quadrotor_msgs_generate_m
 include uav_simulator/Utils/quadrotor_msgs/CMakeFiles/_quadrotor_msgs_generate_messages_check_deps_PositionCommand.dir/progress.make
 
 uav_simulator/Utils/quadrotor_msgs/CMakeFiles/_quadrotor_msgs_generate_messages_check_deps_PositionCommand:
-	cd /home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/quadrotor_msgs && ../../../catkin_generated/env_cached.sh /home/muye/anaconda3/envs/seman/bin/python3 /opt/ros/noetic/share/genmsg/cmake/../../../lib/genmsg/genmsg_check_deps.py quadrotor_msgs /home/muye/catkin_ws/FUEL9/src/uav_simulator/Utils/quadrotor_msgs/msg/PositionCommand.msg std_msgs/Header:geometry_msgs/Point:geometry_msgs/Vector3
+	cd /home/muye/catkin_ws/FUEL9/build/uav_simulator/Utils/quadrotor_msgs && ../../../catkin_generated/env_cached.sh /home/muye/anaconda3/envs/seman/bin/python3 /opt/ros/noetic/share/genmsg/cmake/../../../lib/genmsg/genmsg_check_deps.py quadrotor_msgs /home/muye/catkin_ws/FUEL9/src/uav_simulator/Utils/quadrotor_msgs/msg/PositionCommand.msg geometry_msgs/Point:std_msgs/Header:geometry_msgs/Vector3
 
 uav_simulator/Utils/quadrotor_msgs/CMakeFiles/_quadrotor_msgs_generate_messages_check_deps_PositionCommand.dir/codegen:
 .PHONY : uav_simulator/Utils/quadrotor_msgs/CMakeFiles/_quadrotor_msgs_generate_messages_check_deps_PositionCommand.dir/codegen

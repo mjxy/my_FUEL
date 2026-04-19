@@ -122,18 +122,18 @@ class ObjDetNode:
             queue_size=1
         )
         
-        # Goal_View 发布器（用于 target_mode == 1/2）
-        self.goal_view_pub = rospy.Publisher(
-            '/goal_view',
-            PoseStamped,
-            queue_size=1
-        )
-        
-        # Goal_View 定时发布器（在结束流程后启动）
-        self.goal_view_timer = None
-        self.goal_view_publish_rate = 2.0  # Hz
-        self.best_goal_pose = None  # 存储最优观测位姿
-        self.best_goal_pose_lock = threading.Lock()
+        # Round timer (gated by /target_mode)
+        self._round_timer_lock = threading.Lock()
+        self._round_timer_running = False
+        self._round_timer_last_start = None
+        self._round_timer_accum = 0.0
+
+        # Result CSV
+        self._result_csv_lock = threading.Lock()
+        self.result_dir = '/home/muye/catkin_ws/FUEL9/src/data/result'
+        self.result_csv_path = os.path.join(self.result_dir, 'result.csv')
+        os.makedirs(self.result_dir, exist_ok=True)
+        self._result_seq = self._load_result_seq()
         
         # 模型就绪状态（用于启动同步）
         self.model_ready = False
@@ -306,14 +306,13 @@ class ObjDetNode:
         print(f"\nObjDetNode initialized:")
         print(f"  Mode: ONLINE")
         print(f"  Architecture: 2 threads (Data Ingestion + Processing)")
-        print(f"  Output: cache_table + fact_table/goal_view (mode-dependent)")
+        print(f"  Output: cache_table + fact_table")
         print(f"  RGB topic: {config.get('rgb_topic', 'N/A')}")
         print(f"  Depth topic: {config.get('depth_topic', 'N/A')}")
         print(f"  Pose topic: {config.get('pose_topic', 'N/A')}")
         print(f"  Target mode topic: /target_mode")
         print(f"  Detection status topic: /detection_status (published at {self.status_publish_rate} Hz)")
         print(f"  Fact table topic: /fact_table (published at {self.fact_table_publish_rate} Hz, mode != 1/2)")
-        print(f"  Goal view topic: /goal_view (published on finish, mode == 1/2)")
         print(f"  Target label: {self.target_label}")
         print(f"  Stop on first valid: {self.stop_on_first_valid}")
         if self.stop_on_first_valid:
@@ -328,50 +327,98 @@ class ObjDetNode:
         /target_mode 话题回调函数
         
         当接收到 target_mode != 0 时，启用工作模式
-        当在结束待定状态时：
-        - target_mode 从1变成2（或从2变成1）：清空结果，重新开始检测
-        - target_mode 变成0：关闭节点
+        当接收到 target_mode == 0 时，暂停工作模式并停止计时
         """
         with self.target_mode_lock:
-            old_mode = self.target_mode
             self.target_mode = msg.data
-            
-            # 检查是否在结束待定状态
-            with self.pending_finish_lock:
-                is_pending = self.pending_finish
-            
-            if is_pending:
-                # 在结束待定状态下的模式切换处理
-                if self.target_mode == 0:
-                    # 模式变为0：立即关闭节点
+
+            if self.target_mode != 0:
+                if not self.work_enabled:
+                    self.work_enabled = True
+                    self._reset_round_timer()
                     print(f"\n{'='*80}")
-                    print(f"[Target Mode] Received target_mode = 0 in finish state")
-                    print(f"[Target Mode] Shutting down node...")
+                    print(f"[Target Mode] Received target_mode = {self.target_mode}")
+                    print(f"[Target Mode] ✓ Work mode ENABLED! Starting detection...")
                     print(f"{'='*80}\n")
-                    self.running = False
-                    try:
-                        rospy.signal_shutdown("target_mode=0 received")
-                    except Exception:
-                        pass
-                elif (old_mode == 1 and self.target_mode == 2) or (old_mode == 2 and self.target_mode == 1):
-                    # 模式从1变成2，或从2变成1：重新开始检测
-                    print(f"\n{'='*80}")
-                    print(f"[Target Mode] Mode changed: {old_mode} → {self.target_mode}")
-                    print(f"[Target Mode] Restarting detection...")
-                    print(f"{'='*80}\n")
-                    self._restart_detection()
-                return
-            
-            # 正常工作模式的处理
-            if self.target_mode != 0 and not self.work_enabled:
-                self.work_enabled = True
+                self._resume_round_timer()
+            else:
                 print(f"\n{'='*80}")
-                print(f"[Target Mode] Received target_mode = {self.target_mode}")
-                print(f"[Target Mode] ✓ Work mode ENABLED! Starting detection...")
+                print(f"[Target Mode] Received target_mode = 0")
+                print(f"[Target Mode] ⏸ Work mode DISABLED (paused). Waiting for /target_mode != 0 to resume")
                 print(f"{'='*80}\n")
-            elif self.target_mode == 0 and self.work_enabled:
-                print(f"\n[Target Mode] Received target_mode = 0, work mode disabled")
                 self.work_enabled = False
+                self._pause_round_timer()
+
+    def _resume_round_timer(self):
+        with self._round_timer_lock:
+            if self._round_timer_running:
+                return
+            self._round_timer_running = True
+            self._round_timer_last_start = time.time()
+
+    def _pause_round_timer(self):
+        with self._round_timer_lock:
+            if not self._round_timer_running:
+                return
+            now = time.time()
+            if self._round_timer_last_start is not None:
+                self._round_timer_accum += max(0.0, now - self._round_timer_last_start)
+            self._round_timer_running = False
+            self._round_timer_last_start = None
+
+    def _reset_round_timer(self):
+        with self._round_timer_lock:
+            self._round_timer_running = False
+            self._round_timer_last_start = None
+            self._round_timer_accum = 0.0
+
+    def _finish_round_timer(self) -> float:
+        with self._round_timer_lock:
+            if self._round_timer_running and self._round_timer_last_start is not None:
+                now = time.time()
+                self._round_timer_accum += max(0.0, now - self._round_timer_last_start)
+            self._round_timer_running = False
+            self._round_timer_last_start = None
+            return float(self._round_timer_accum)
+
+    def _load_result_seq(self) -> int:
+        import csv
+
+        if not os.path.exists(self.result_csv_path):
+            return 0
+
+        try:
+            with open(self.result_csv_path, 'r') as f:
+                rows = list(csv.reader(f))
+            if not rows:
+                return 0
+            for row in reversed(rows):
+                if not row:
+                    continue
+                if row[0].strip().isdigit():
+                    return int(row[0].strip())
+            return 0
+        except Exception:
+            return 0
+
+    def _append_result_csv(self, target_label: str, center_xyz, elapsed_s: float):
+        import csv
+
+        with self._result_csv_lock:
+            file_exists = os.path.exists(self.result_csv_path)
+            with open(self.result_csv_path, 'a', newline='') as f:
+                writer = csv.writer(f)
+                if not file_exists:
+                    writer.writerow(['seq', 'target_label', 'center_x', 'center_y', 'center_z', 'elapsed_s'])
+                self._result_seq += 1
+                writer.writerow([
+                    self._result_seq,
+                    target_label,
+                    float(center_xyz[0]),
+                    float(center_xyz[1]),
+                    float(center_xyz[2]),
+                    float(elapsed_s),
+                ])
 
     def _read_target_from_csv(self, csv_path):
         """
@@ -430,12 +477,12 @@ class ObjDetNode:
             message="Model loaded and ready to accept sensor data"
         )
     
-    def _request_decision_from_dataset(self, best_pose):
+    def _request_decision_from_dataset(self, target_center_xyz):
         """
         调用 dataset_ros_publisher_node 的服务请求决策
         
         Args:
-            best_pose: 最佳观测位姿字典，如果为 None 表示检测失败
+            target_center_xyz: 目标质心坐标 (x,y,z)，如果为 None 表示检测失败
             
         Returns:
             0 = SHUTDOWN, 1 = RESTART
@@ -461,27 +508,11 @@ class ObjDetNode:
         target_msg.header.stamp = rospy.Time.now()
         target_msg.header.frame_id = "map"
         
-        if best_pose is not None:
-            # 检测成功：填充真实数据
-            pose_msg.pose.position.x = best_pose['position'][0]
-            pose_msg.pose.position.y = best_pose['position'][1]
-            pose_msg.pose.position.z = best_pose['position'][2]
-            pose_msg.pose.orientation.x = best_pose['quaternion'][0]
-            pose_msg.pose.orientation.y = best_pose['quaternion'][1]
-            pose_msg.pose.orientation.z = best_pose['quaternion'][2]
-            pose_msg.pose.orientation.w = best_pose['quaternion'][3]
-            
-            target_msg.pose.position.x = best_pose['target_position'][0]
-            target_msg.pose.position.y = best_pose['target_position'][1]
-            target_msg.pose.position.z = best_pose['target_position'][2]
-            target_msg.pose.orientation.x = 0.0
-            target_msg.pose.orientation.y = 0.0
-            target_msg.pose.orientation.z = 0.0
+        if target_center_xyz is not None:
+            target_msg.pose.position.x = float(target_center_xyz[0])
+            target_msg.pose.position.y = float(target_center_xyz[1])
+            target_msg.pose.position.z = float(target_center_xyz[2])
             target_msg.pose.orientation.w = 1.0
-        else:
-            # 检测失败：发送空值（全零）
-            # pose_msg 和 target_msg 的所有字段都保持默认零值
-            pass
         
         try:
             # 等待服务可用（最多5秒）
@@ -490,11 +521,9 @@ class ObjDetNode:
             
             # 调用服务
             print("[Service] Calling '/uav/request_decision' service...")
-            if best_pose is not None:
-                print(f"[Service] Sending best observation pose: ({best_pose['position'][0]:.3f}, "
-                      f"{best_pose['position'][1]:.3f}, {best_pose['position'][2]:.3f})")
-                print(f"[Service] Sending target position: ({best_pose['target_position'][0]:.3f}, "
-                      f"{best_pose['target_position'][1]:.3f}, {best_pose['target_position'][2]:.3f})")
+            if target_center_xyz is not None:
+                print(f"[Service] Sending target position: ({target_center_xyz[0]:.3f}, "
+                      f"{target_center_xyz[1]:.3f}, {target_center_xyz[2]:.3f})")
             else:
                 print("[Service] Sending empty values (detection failed)")
             
@@ -908,11 +937,7 @@ class ObjDetNode:
         1. 关闭输入线程，清空队列，删除缓存信息
         2. 清空GPU和CPU相关缓存
         3. 保存结果信息到目标文件+终端输出
-        4. 启动 goal_view 定时发布器，持续发布给其他节点
-        5. 进入结束待定状态，等待：
-           - Ctrl+C：退出
-           - target_mode=0：退出
-           - target_mode 从1变成2（或从2变成1）：重新开始检测
+        4. 请求 UAV 端决策服务
         """
         print("\n" + "=" * 80)
         print("🎯 FINISH PROCEDURE - Detection Successful!")
@@ -972,47 +997,34 @@ class ObjDetNode:
         print("\n[Finish] Step 5: Printing statistics...")
         self.print_final_statistics()
         
-        # ========== 步骤6: 启动 goal_view 定时发布器 ==========
-        print("\n[Finish] Step 6: Starting goal_view continuous publisher...")
-        self._start_goal_view_publisher()
-        
-        # ========== 步骤7: 请求 dataset 节点决策 ==========
-        print("\n[Finish] Step 7: Requesting decision from dataset_ros_publisher_node...")
-        
-        # 获取最佳观测位姿
-        with self.best_goal_pose_lock:
-            best_pose = self.best_goal_pose
-        
-        if best_pose is not None:
-            # 调用服务请求决策
-            decision = self._request_decision_from_dataset(best_pose)
-            
-            if decision == 1:  # RESTART
-                print("[Finish] Decision: RESTART - Restarting detection...")
-                # 注意：不要在这里设置 self.running = False
-                # _restart_detection() 会处理线程停止和重启
-                self._restart_detection()
-                # 当前线程会在 _restart_detection() 返回后自然退出
-                return
-            else:  # SHUTDOWN
-                print("[Finish] Decision: SHUTDOWN - Shutting down node...")
-                # 立即关闭节点
-                self.running = False
-                try:
-                    rospy.signal_shutdown("Detection completed, dataset node requested shutdown")
-                except Exception as e:
-                    print(f"[Finish] Warning: Error during shutdown: {e}")
-                return
+        # ========== 步骤6: 保存 CSV 并请求 UAV 端决策 ==========
+        print("\n[Finish] Step 6: Requesting decision from UAV...")
+
+        elapsed_s = self._finish_round_timer()
+
+        valid_instance = self.target_manager.get_first_valid_instance()
+        center_xyz = None
+        if valid_instance is not None:
+            center_xyz = (valid_instance.x, valid_instance.y, valid_instance.z)
         else:
-            print("[Finish] Warning: No best pose available, skipping decision request")
-            # 没有位姿信息，默认关闭
-            print("[Finish] Defaulting to SHUTDOWN...")
-            self.running = False
-            try:
-                rospy.signal_shutdown("Detection completed, no valid pose")
-            except Exception as e:
-                print(f"[Finish] Warning: Error during shutdown: {e}")
+            center_xyz = (0.0, 0.0, 0.0)
+
+        self._append_result_csv(self.target_label, center_xyz, elapsed_s)
+
+        decision = self._request_decision_from_dataset(center_xyz)
+
+        if decision == 1:  # RESTART
+            print("[Finish] Decision: RESTART - Restarting detection...")
+            self._restart_detection()
             return
+
+        print("[Finish] Decision: SHUTDOWN - Shutting down node...")
+        self.running = False
+        try:
+            rospy.signal_shutdown("Detection completed, UAV requested shutdown")
+        except Exception as e:
+            print(f"[Finish] Warning: Error during shutdown: {e}")
+        return
 
     def _restart_detection(self):
         """
@@ -1023,6 +1035,16 @@ class ObjDetNode:
         print("\n" + "=" * 80)
         print("🔄 RESTARTING DETECTION")
         print("=" * 80)
+
+        # Pause processing until /target_mode becomes nonzero again
+        with self.target_mode_lock:
+            self.target_mode = 0
+            self.work_enabled = False
+
+        print(f"\n{'='*80}")
+        print("[Restart] ⏸ Work mode DISABLED (target_mode forced to 0)")
+        print("[Restart] Waiting for dataset node to publish /target_mode != 0 before restarting processing")
+        print(f"{'='*80}\n")
         
         # ========== 步骤0: 停止旧线程 ==========
         print("\n[Restart] Step 0: Stopping old threads...")
@@ -1046,18 +1068,8 @@ class ObjDetNode:
         
         print("[Restart] ✓ Old threads stopped (except current thread)")
         
-        # ========== 步骤1: 停止 goal_view 定时发布器 ==========
-        print("\n[Restart] Step 2: Stopping goal_view publisher...")
-        if self.goal_view_timer is not None:
-            try:
-                self.goal_view_timer.shutdown()
-                self.goal_view_timer = None
-                print("[Restart] ✓ goal_view publisher stopped")
-            except Exception as e:
-                print(f"[Restart] Warning: Error stopping goal_view publisher: {e}")
-        
-        # ========== 步骤3: 停止并重启 ROS 订阅器 ==========
-        print("\n[Restart] Step 3: Restarting ROS data ingestion...")
+        # ========== 步骤1: 停止并重启 ROS 订阅器 ==========
+        print("\n[Restart] Step 1: Restarting ROS data ingestion...")
         if self.ros_data_ingestion:
             try:
                 # 停止旧订阅器
@@ -1073,16 +1085,14 @@ class ObjDetNode:
             except Exception as e:
                 print(f"[Restart] Warning: Error restarting ROS ingestion: {e}")
         
-        # ========== 步骤4: 清空结果变量 ==========
-        print("\n[Restart] Step 4: Clearing result variables...")
+        # ========== 步骤2: 清空结果变量 ==========
+        print("\n[Restart] Step 2: Clearing result variables...")
         
         # 清空首个有效目标信息
         self.first_valid_goal = None
         self.first_valid_frame_data = None
         
-        # 清空最优位姿
-        with self.best_goal_pose_lock:
-            self.best_goal_pose = None
+        self._reset_round_timer()
         
         # 重置检测状态
         with self.detection_status_lock:
@@ -1090,8 +1100,8 @@ class ObjDetNode:
         
         print("[Restart] ✓ Result variables cleared")
         
-        # ========== 步骤5: 清空 TargetManager ==========
-        print("\n[Restart] Step 5: Clearing TargetManager...")
+        # ========== 步骤3: 清空 TargetManager ==========
+        print("\n[Restart] Step 3: Clearing TargetManager...")
         
         # 重新初始化 TargetManager
         self.target_manager = TargetManager(
@@ -1102,25 +1112,25 @@ class ObjDetNode:
         
         print("[Restart] ✓ TargetManager cleared")
         
-        # ========== 步骤6: 清空队列 ==========
-        print("\n[Restart] Step 6: Clearing queues...")
+        # ========== 步骤4: 清空队列 ==========
+        print("\n[Restart] Step 4: Clearing queues...")
         self.buffer.clear_raw_queue()
         print("[Restart] ✓ Queues cleared")
         
-        # ========== 步骤7: 重置线程完成标志 ==========
-        print("\n[Restart] Step 7: Resetting thread flags...")
+        # ========== 步骤5: 重置线程完成标志 ==========
+        print("\n[Restart] Step 5: Resetting thread flags...")
         self.ingestion_finished = False
         self.processing_finished = False
         print("[Restart] ✓ Thread flags reset")
         
-        # ========== 步骤8: 清空传感器数据缓存 ==========
-        print("\n[Restart] Step 8: Clearing sensor data cache...")
+        # ========== 步骤6: 清空传感器数据缓存 ==========
+        print("\n[Restart] Step 6: Clearing sensor data cache...")
         if hasattr(self.ros_data_ingestion, 'clear_cache'):
             self.ros_data_ingestion.clear_cache()
             print("[Restart] ✓ Sensor data cache cleared")
         
-        # ========== 步骤9: 清空GPU和CPU缓存（但不卸载模型）==========
-        print("\n[Restart] Step 9: Clearing GPU and CPU cache (keeping models loaded)...")
+        # ========== 步骤7: 清空GPU和CPU缓存（但不卸载模型）==========
+        print("\n[Restart] Step 7: Clearing GPU and CPU cache (keeping models loaded)...")
         
         # 清空GPU缓存（不影响已加载的模型）
         if torch.cuda.is_available():
@@ -1138,8 +1148,8 @@ class ObjDetNode:
         
         print("[Restart] ✓ CPU cache cleared")
         
-        # ========== 步骤10: 重置统计信息 ==========
-        print("\n[Restart] Step 10: Resetting statistics...")
+        # ========== 步骤8: 重置统计信息 ==========
+        print("\n[Restart] Step 8: Resetting statistics...")
         with self.stats_lock:
             self.stats['processed_frames'] = 0
             self.stats['detections'] = 0
@@ -1147,21 +1157,21 @@ class ObjDetNode:
             # 保留 ingested_frames（累计值）
         print("[Restart] ✓ Statistics reset")
         
-        # ========== 步骤11: 退出结束待定状态 ==========
+        # ========== 步骤9: 退出结束待定状态 ==========
         with self.pending_finish_lock:
             self.pending_finish = False
         print("[Restart] ✓ Exited pending finish state")
         
-        # ========== 步骤12: 清空旧线程列表（保留当前线程引用）==========
-        print("\n[Restart] Step 12: Updating thread list...")
+        # ========== 步骤10: 清空旧线程列表（保留当前线程引用）==========
+        print("\n[Restart] Step 10: Updating thread list...")
         # 获取当前线程
         current_thread = threading.current_thread()
         # 只保留当前线程（它会在返回后自然退出）
         self.threads = [t for t in self.threads if t is current_thread]
         print(f"[Restart] ✓ Thread list updated (kept current thread: {current_thread.name})")
         
-        # ========== 步骤12: 重新启动数据输入线程 ==========
-        print("\n[Restart] Step 12: Restarting data ingestion thread...")
+        # ========== 步骤11: 重新启动数据输入线程 ==========
+        print("\n[Restart] Step 11: Restarting data ingestion thread...")
         self.running = True  # 重新启用运行标志
         
         # 创建新的数据输入线程
@@ -1171,8 +1181,8 @@ class ObjDetNode:
         
         print("[Restart] ✓ Data ingestion thread restarted")
         
-        # ========== 步骤13: 重新启动处理线程 ==========
-        print("\n[Restart] Step 13: Restarting processing thread...")
+        # ========== 步骤12: 重新启动处理线程 ==========
+        print("\n[Restart] Step 12: Restarting processing thread...")
         
         # 创建新的处理线程
         processing_thread = threading.Thread(target=self.processing_thread, name="Processing-Restarted")
@@ -1184,70 +1194,6 @@ class ObjDetNode:
         print("\n" + "=" * 80)
         print("✓ Detection restart completed!")
         print("=" * 80 + "\n")
-
-    def _start_goal_view_publisher(self):
-        """
-        启动 goal_view 定时发布器
-        
-        在结束流程后持续发布最优观测位姿，供其他节点读取
-        """
-        # 计算并存储最优观测位姿
-        valid_instance = self.target_manager.get_first_valid_instance()
-        
-        if valid_instance is None:
-            print("[Publisher] Warning: No VALID instance, cannot start goal_view publisher")
-            return
-        
-        best_pose = valid_instance.compute_best_observation_pose()
-        
-        if best_pose is None:
-            print("[Publisher] Warning: Cannot compute best pose, cannot start goal_view publisher")
-            return
-        
-        # 存储最优位姿
-        with self.best_goal_pose_lock:
-            self.best_goal_pose = best_pose
-        
-        # 启动定时发布器
-        if self.goal_view_timer is None:
-            self.goal_view_timer = rospy.Timer(
-                rospy.Duration(1.0 / self.goal_view_publish_rate),
-                self._publish_goal_view_callback
-            )
-            print(f"[Publisher] ✓ goal_view publisher started (rate: {self.goal_view_publish_rate} Hz)")
-        else:
-            print("[Publisher] goal_view publisher already running")
-
-    def _publish_goal_view_callback(self, event):
-        """
-        定时发布 goal_view 回调函数
-        
-        持续发布最优观测位姿到 /goal_view 话题
-        """
-        with self.best_goal_pose_lock:
-            best_pose = self.best_goal_pose
-        
-        if best_pose is None:
-            return
-        
-        # 构建 PoseStamped 消息
-        pose_msg = PoseStamped()
-        pose_msg.header.stamp = rospy.Time.now()
-        pose_msg.header.frame_id = "map"
-        
-        # 位置
-        pose_msg.pose.position.x = best_pose['position'][0]
-        pose_msg.pose.position.y = best_pose['position'][1]
-        pose_msg.pose.position.z = best_pose['position'][2]
-        
-        # 姿态（四元数）
-        pose_msg.pose.orientation.x = best_pose['quaternion'][0]
-        pose_msg.pose.orientation.y = best_pose['quaternion'][1]
-        pose_msg.pose.orientation.z = best_pose['quaternion'][2]
-        pose_msg.pose.orientation.w = best_pose['quaternion'][3]
-        
-        # 发布
-        self.goal_view_pub.publish(pose_msg)
 
     def stop(self):
         """停止所有线程和定时器"""
@@ -1276,15 +1222,6 @@ class ObjDetNode:
                 pass
             self._fact_table_timer = None
         
-        # 停止 goal_view 定时器
-        if self.goal_view_timer is not None:
-            try:
-                self.goal_view_timer.shutdown()
-                print("[Stop] goal_view publisher stopped")
-            except Exception:
-                pass
-            self.goal_view_timer = None
-        
         # 等待所有线程结束
         for thread in self.threads:
             if thread.is_alive():
@@ -1294,17 +1231,11 @@ class ObjDetNode:
         """
         保存所有结果（统一的结束流程）
         
-        根据 target_mode 保存不同的输出：
-        - 所有模式：检测图像、cache_table.txt
-        - target_mode != 1/2：fact_table.txt（按 seen_count 排序）
-        - target_mode == 1/2：goal_view.txt（最优观测位姿）
+        保存检测图像、cache_table.txt、fact_table.txt
         """
         print("\n" + "=" * 80)
         print("Entering Finish Procedure...")
         print("=" * 80)
-        
-        with self.target_mode_lock:
-            mode = self.target_mode
         
         # a. 语义检测图像已在处理过程中保存到 detection_output_dir
         print(f"\n[Save] Detection images saved to: {self.detection_output_dir}")
@@ -1313,161 +1244,19 @@ class ObjDetNode:
         cache_table_path = os.path.join(self.output_dir, 'cache_table.txt')
         self.target_manager.save_cache_table(cache_table_path)
         
-        # c. 根据模式保存不同的输出
-        if mode == 1 or mode == 2:
-            # 搜索/确认模式：保存 goal_view.txt
-            print(f"\n[Save] Mode = {mode} (Search/Confirm), saving goal_view.txt...")
-            self._save_goal_view()
-            
-            # 发布 goal_view 到 ROS 话题
-            self._publish_goal_view()
-        else:
-            # 统计模式或其他模式：同时保存 fact_table.txt 和 goal_view.txt
-            print(f"\n[Save] Mode = {mode} (Statistics/Other), saving fact_table.txt and goal_view.txt...")
-            fact_table_path = os.path.join(self.output_dir, 'fact_table.txt')
-            self.target_manager.save_fact_table(fact_table_path)
-            
-            # 如果启用了 stop_on_first_valid，也保存 goal_view
-            if self.stop_on_first_valid and self.first_valid_goal is not None:
-                print(f"\n[Save] stop_on_first_valid=True, also saving goal_view.txt...")
-                self._save_goal_view()
-                # 注意：不在这里调用 _publish_goal_view()
-                # 因为会在 finish_procedure 中启动定时发布器持续发布
+        # c. 保存 Fact_Table
+        fact_table_path = os.path.join(self.output_dir, 'fact_table.txt')
+        self.target_manager.save_fact_table(fact_table_path)
         
         print("\n" + "=" * 80)
         print("All results saved!")
         print("=" * 80)
-
-    def _save_goal_view(self):
-        """
-        保存最优观测位姿到 goal_view.txt
-        
-        使用第一个 VALID 实例的最佳观测位姿
-        """
-        # 获取第一个 VALID 实例
-        valid_instance = self.target_manager.get_first_valid_instance()
-        
-        if valid_instance is None:
-            print("[Save] Warning: No VALID instance found, cannot save goal_view.txt")
-            return
-        
-        # 计算最佳观测位姿
-        best_pose = valid_instance.compute_best_observation_pose()
-        
-        if best_pose is None:
-            print("[Save] Warning: Cannot compute best observation pose (insufficient history)")
-            return
-        
-        # 保存到文件
-        goal_view_path = os.path.join(self.output_dir, 'goal_view.txt')
-        with open(goal_view_path, 'w') as f:
-            f.write("# Goal View - Best Observation Pose\n")
-            f.write("# Generated for first VALID instance\n")
-            f.write("=" * 80 + "\n\n")
-            
-            f.write("Target Instance:\n")
-            f.write(f"  Instance ID: {valid_instance.instance_id}\n")
-            f.write(f"  Position (X, Y, Z): ({valid_instance.x:.6f}, {valid_instance.y:.6f}, {valid_instance.z:.6f})\n")
-            f.write(f"  Confidence: {valid_instance.confidence:.6f}\n")
-            f.write(f"  Seen Count: {valid_instance.seen_count}\n")
-            f.write(f"  State: {valid_instance.state.name}\n\n")
-            
-            f.write("Best Observation Pose:\n")
-            f.write(f"  Position (X, Y, Z): ({best_pose['position'][0]:.6f}, "
-                   f"{best_pose['position'][1]:.6f}, {best_pose['position'][2]:.6f})\n")
-            f.write(f"  Orientation (Roll, Pitch, Yaw) [rad]: ({best_pose['orientation'][0]:.6f}, "
-                   f"{best_pose['orientation'][1]:.6f}, {best_pose['orientation'][2]:.6f})\n")
-            f.write(f"  Orientation (Roll, Pitch, Yaw) [deg]: ({np.rad2deg(best_pose['orientation'][0]):.2f}, "
-                   f"{np.rad2deg(best_pose['orientation'][1]):.2f}, {np.rad2deg(best_pose['orientation'][2]):.2f})\n")
-            f.write(f"  Quaternion (x, y, z, w): ({best_pose['quaternion'][0]:.6f}, "
-                   f"{best_pose['quaternion'][1]:.6f}, {best_pose['quaternion'][2]:.6f}, "
-                   f"{best_pose['quaternion'][3]:.6f})\n")
-            f.write(f"  Observation Confidence: {best_pose['confidence']:.6f}\n")
-            f.write(f"  Observation Timestamp: {best_pose['timestamp']}\n")
-            f.write(f"  Target Position: ({best_pose['target_position'][0]:.6f}, "
-                   f"{best_pose['target_position'][1]:.6f}, {best_pose['target_position'][2]:.6f})\n\n")
-            
-            # 计算距离
-            distance = np.linalg.norm(
-                np.array(best_pose['position']) - np.array(best_pose['target_position'])
-            )
-            f.write(f"  Distance to Target: {distance:.3f} m\n")
-        
-        print(f"[Save] ✓ goal_view.txt saved to: {goal_view_path}")
-        
-        # 打印到终端
-        print(f"\n{'='*80}")
-        print("🎯 Goal View - Best Observation Pose:")
-        print(f"{'='*80}")
-        print(f"  Target Instance ID: {valid_instance.instance_id}")
-        print(f"  Target Position: ({valid_instance.x:.3f}, {valid_instance.y:.3f}, {valid_instance.z:.3f})")
-        print(f"  Target Confidence: {valid_instance.confidence:.3f}")
-        print(f"  Target Seen Count: {valid_instance.seen_count}")
-        print(f"\n  Camera Position: ({best_pose['position'][0]:.3f}, "
-              f"{best_pose['position'][1]:.3f}, {best_pose['position'][2]:.3f})")
-        print(f"  Camera Yaw: {np.rad2deg(best_pose['orientation'][2]):.2f}° (pointing to target)")
-        print(f"  Distance to Target: {distance:.3f} m")
-        print(f"  Observation Confidence: {best_pose['confidence']:.3f}")
-        print(f"{'='*80}\n")
-
-    def _publish_goal_view(self):
-        """
-        发布最优观测位姿到 /goal_view 话题（一次性发布，用于 mode=1/2）
-        
-        注意：这个方法只在 mode=1/2 时调用一次
-        对于 stop_on_first_valid 模式，使用定时发布器持续发布
-        """
-        # 获取第一个 VALID 实例
-        valid_instance = self.target_manager.get_first_valid_instance()
-        
-        if valid_instance is None:
-            return
-        
-        # 计算最佳观测位姿
-        best_pose = valid_instance.compute_best_observation_pose()
-        
-        if best_pose is None:
-            return
-        
-        # 构建 PoseStamped 消息
-        pose_msg = PoseStamped()
-        pose_msg.header.stamp = rospy.Time.now()
-        pose_msg.header.frame_id = "map"
-        
-        # 位置
-        pose_msg.pose.position.x = best_pose['position'][0]
-        pose_msg.pose.position.y = best_pose['position'][1]
-        pose_msg.pose.position.z = best_pose['position'][2]
-        
-        # 姿态（四元数）
-        pose_msg.pose.orientation.x = best_pose['quaternion'][0]
-        pose_msg.pose.orientation.y = best_pose['quaternion'][1]
-        pose_msg.pose.orientation.z = best_pose['quaternion'][2]
-        pose_msg.pose.orientation.w = best_pose['quaternion'][3]
-        
-        # 发布
-        self.goal_view_pub.publish(pose_msg)
-        print(f"[Publish] goal_view published to /goal_view topic (one-time)")
-
 
     def print_final_statistics(self):
         """打印最终统计信息"""
         print("\n" + "=" * 80)
         print("Final Statistics")
         print("=" * 80)
-        
-        with self.target_mode_lock:
-            mode = self.target_mode
-        
-        print(f"\nMode: {mode}")
-        if mode == 1:
-            print("  (Search Mode)")
-        elif mode == 2:
-            print("  (Confirm Mode)")
-        elif mode == -1:
-            print("  (Multi-Object Statistics Mode)")
-        else:
-            print("  (Statistics Mode)")
         
         print(f"\nProcessing Statistics:")
         print(f"  Ingested frames: {self.stats['ingested_frames']}")
@@ -1485,30 +1274,14 @@ class ObjDetNode:
         print(f"\nTarget Manager Statistics:")
         self.target_manager.print_summary()
         
-        # 根据模式显示不同的输出信息
-        if mode == 1 or mode == 2:
-            # 搜索/确认模式：显示 goal_view 信息
-            valid_instance = self.target_manager.get_first_valid_instance()
-            if valid_instance is not None:
-                print(f"\n{'='*80}")
-                print("Goal View Summary:")
-                print(f"{'='*80}")
-                print(f"  First VALID Instance: {valid_instance.instance_id}")
-                print(f"  Position: ({valid_instance.x:.3f}, {valid_instance.y:.3f}, {valid_instance.z:.3f})")
-                print(f"  Confidence: {valid_instance.confidence:.3f}")
-                print(f"  Seen Count: {valid_instance.seen_count}")
-                print(f"  Output: goal_view.txt")
-                print(f"{'='*80}")
-        else:
-            # 统计模式：显示 fact_table 信息
-            stats = self.target_manager.get_statistics()
-            print(f"\n{'='*80}")
-            print("Fact Table Summary:")
-            print(f"{'='*80}")
-            print(f"  Total Instances: {stats['total_instances']}")
-            print(f"  VALID Instances: {stats['valid_instances']}")
-            print(f"  Output: fact_table.txt (sorted by seen_count)")
-            print(f"{'='*80}")
+        stats = self.target_manager.get_statistics()
+        print(f"\n{'='*80}")
+        print("Fact Table Summary:")
+        print(f"{'='*80}")
+        print(f"  Total Instances: {stats['total_instances']}")
+        print(f"  VALID Instances: {stats['valid_instances']}")
+        print(f"  Output: fact_table.txt (sorted by seen_count)")
+        print(f"{'='*80}")
         
         print("=" * 80)
 

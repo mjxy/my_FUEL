@@ -4,7 +4,7 @@
 fuel_planner/exploration_manager/CMakeFiles/exploration_node.dir/src/data_manager.cpp.o
  /home/muye/catkin_ws/FUEL9/src/fuel_planner/exploration_manager/src/data_manager.cpp
  /home/muye/catkin_ws/FUEL9/src/fuel_planner/exploration_manager/include/exploration_manager/data_manager.h
- /home/muye/lib/cv_bridge_ws/src/vision_opencv/cv_bridge/include/cv_bridge/cv_bridge.h
+ /opt/ros/noetic/include/cv_bridge/cv_bridge.h
  /opt/ros/noetic/include/geometry_msgs/Point.h
  /opt/ros/noetic/include/geometry_msgs/Pose.h
  /opt/ros/noetic/include/geometry_msgs/PoseWithCovariance.h
@@ -1652,7 +1652,7 @@ fuel_planner/exploration_manager/CMakeFiles/exploration_node.dir/src/data_manage
 fuel_planner/exploration_manager/CMakeFiles/exploration_node.dir/src/dataset_recorder.cpp.o
  /home/muye/catkin_ws/FUEL9/src/fuel_planner/exploration_manager/src/dataset_recorder.cpp
  /home/muye/catkin_ws/FUEL9/src/fuel_planner/exploration_manager/include/exploration_manager/dataset_recorder.h
- /home/muye/lib/cv_bridge_ws/src/vision_opencv/cv_bridge/include/cv_bridge/cv_bridge.h
+ /opt/ros/noetic/include/cv_bridge/cv_bridge.h
  /opt/ros/noetic/include/geometry_msgs/Point.h
  /opt/ros/noetic/include/geometry_msgs/Pose.h
  /opt/ros/noetic/include/geometry_msgs/PoseWithCovariance.h
@@ -4890,7 +4890,7 @@ fuel_planner/exploration_manager/CMakeFiles/exploration_node.dir/src/fast_explor
  /home/muye/catkin_ws/FUEL9/src/fuel_planner/plan_manage/include/plan_manage/planner_manager.h
  /home/muye/catkin_ws/FUEL9/src/fuel_planner/poly_traj/include/poly_traj/polynomial_traj.h
  /home/muye/catkin_ws/FUEL9/src/fuel_planner/traj_utils/include/traj_utils/planning_visualization.h
- /home/muye/lib/cv_bridge_ws/src/vision_opencv/cv_bridge/include/cv_bridge/cv_bridge.h
+ /opt/ros/noetic/include/cv_bridge/cv_bridge.h
  /opt/ros/noetic/include/geometry_msgs/Point.h
  /opt/ros/noetic/include/geometry_msgs/PointStamped.h
  /opt/ros/noetic/include/geometry_msgs/Pose.h

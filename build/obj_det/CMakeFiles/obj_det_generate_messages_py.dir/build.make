@@ -79,8 +79,8 @@ obj_det/CMakeFiles/obj_det_generate_messages_py: /home/muye/catkin_ws/FUEL9/deve
 
 /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/msg/_TargetArray.py: /opt/ros/noetic/lib/genpy/genmsg_py.py
 /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/msg/_TargetArray.py: /home/muye/catkin_ws/FUEL9/src/obj_det/msg/TargetArray.msg
-/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/msg/_TargetArray.py: /opt/ros/noetic/share/std_msgs/msg/Header.msg
 /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/msg/_TargetArray.py: /home/muye/catkin_ws/FUEL9/src/obj_det/msg/Target.msg
+/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/msg/_TargetArray.py: /opt/ros/noetic/share/std_msgs/msg/Header.msg
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --blue --bold --progress-dir=/home/muye/catkin_ws/FUEL9/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_2) "Generating Python from MSG obj_det/TargetArray"
 	cd /home/muye/catkin_ws/FUEL9/build/obj_det && ../catkin_generated/env_cached.sh /home/muye/anaconda3/envs/seman/bin/python3 /opt/ros/noetic/share/genpy/cmake/../../../lib/genpy/genmsg_py.py /home/muye/catkin_ws/FUEL9/src/obj_det/msg/TargetArray.msg -Iobj_det:/home/muye/catkin_ws/FUEL9/src/obj_det/msg -Isensor_msgs:/opt/ros/noetic/share/sensor_msgs/cmake/../msg -Istd_msgs:/opt/ros/noetic/share/std_msgs/cmake/../msg -Igeometry_msgs:/opt/ros/noetic/share/geometry_msgs/cmake/../msg -p obj_det -o /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/msg
 
@@ -93,11 +93,11 @@ obj_det/CMakeFiles/obj_det_generate_messages_py: /home/muye/catkin_ws/FUEL9/deve
 
 /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/lib/genpy/gensrv_py.py
 /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /home/muye/catkin_ws/FUEL9/src/obj_det/srv/RequestDecision.srv
-/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/share/geometry_msgs/msg/PoseStamped.msg
-/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/share/std_msgs/msg/Header.msg
 /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/share/geometry_msgs/msg/Point.msg
-/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/share/geometry_msgs/msg/Quaternion.msg
 /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/share/geometry_msgs/msg/Pose.msg
+/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/share/geometry_msgs/msg/Quaternion.msg
+/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/share/std_msgs/msg/Header.msg
+/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv/_RequestDecision.py: /opt/ros/noetic/share/geometry_msgs/msg/PoseStamped.msg
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --blue --bold --progress-dir=/home/muye/catkin_ws/FUEL9/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Generating Python code from SRV obj_det/RequestDecision"
 	cd /home/muye/catkin_ws/FUEL9/build/obj_det && ../catkin_generated/env_cached.sh /home/muye/anaconda3/envs/seman/bin/python3 /opt/ros/noetic/share/genpy/cmake/../../../lib/genpy/gensrv_py.py /home/muye/catkin_ws/FUEL9/src/obj_det/srv/RequestDecision.srv -Iobj_det:/home/muye/catkin_ws/FUEL9/src/obj_det/msg -Isensor_msgs:/opt/ros/noetic/share/sensor_msgs/cmake/../msg -Istd_msgs:/opt/ros/noetic/share/std_msgs/cmake/../msg -Igeometry_msgs:/opt/ros/noetic/share/geometry_msgs/cmake/../msg -p obj_det -o /home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages/obj_det/srv
 

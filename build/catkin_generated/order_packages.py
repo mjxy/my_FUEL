@@ -2,4 +2,4 @@
 source_root_dir = '/home/muye/catkin_ws/FUEL9/src'
 whitelisted_packages = ''.split(';') if '' != '' else []
 blacklisted_packages = ''.split(';') if '' != '' else []
-underlay_workspaces = '/home/muye/catkin_ws3/BIM-Nav/catkin_ws/devel;/opt/ros/noetic'.split(';') if '/home/muye/catkin_ws3/BIM-Nav/catkin_ws/devel;/opt/ros/noetic' != '' else []
+underlay_workspaces = '/home/muye/catkin_ws/FUEL9/devel;/home/muye/catkin_ws3/BIM-Nav/catkin_ws/devel;/opt/ros/noetic'.split(';') if '/home/muye/catkin_ws/FUEL9/devel;/home/muye/catkin_ws3/BIM-Nav/catkin_ws/devel;/opt/ros/noetic' != '' else []

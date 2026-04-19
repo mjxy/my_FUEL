@@ -1334,5 +1334,4 @@ fuel_planner/exploration_manager/CMakeFiles/auto_exploration_node.dir/src/auto_e
  /usr/include/x86_64-linux-gnu/c++/9/bits/opt_random.h \
  /usr/include/c++/9/bits/random.tcc /usr/include/c++/9/numeric \
  /usr/include/c++/9/bits/stl_numeric.h \
- /home/muye/catkin_ws/FUEL9/devel/include/quadrotor_msgs/PositionCommand.h \
- /opt/ros/noetic/include/std_msgs/Int32.h
+ /home/muye/catkin_ws/FUEL9/devel/include/quadrotor_msgs/PositionCommand.h
