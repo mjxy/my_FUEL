@@ -157,30 +157,56 @@ class ObjDetNode:
 
         # 在线模式：ROS订阅器负责将同步后的数据推送到 RawQueue
         self.ros_data_ingestion = ROSDataIngestion(config, self.buffer)
-        
-        # 读取 GroundingDINO 模型配置/权重路径（优先参数服务器）
-        default_dino_config = config.get('groundingdino_config')
-        default_dino_ckpt = config.get('groundingdino_checkpoint')
-        self.dino_config_path = rospy.get_param('~groundingdino_config', default_dino_config)
-        self.dino_checkpoint_path = rospy.get_param('~groundingdino_checkpoint', default_dino_ckpt)
 
-        if not self.dino_config_path or not self.dino_checkpoint_path:
-            raise ValueError(
-                "[ObjDetNode] GroundingDINO config/checkpoint path missing; "
-                "ensure parameters '~groundingdino_config' and '~groundingdino_checkpoint' are set."
-            )
+        # ===== 模型选择（默认 YOLO-World，DINO 可选） =====
+        default_detector_type = config.get('detector_type', 'yolo_world')
+        self.detector_type = rospy.get_param('~models/detector_type', rospy.get_param('~detector_type', default_detector_type))
+        self.detector_type = str(self.detector_type or '').strip().lower() or 'yolo_world'
 
-        print(
-            "[ObjDetNode] Using GroundingDINO paths:\n"
-            f"  config: {self.dino_config_path}\n"
-            f"  checkpoint: {self.dino_checkpoint_path}"
+        self.yolo_checkpoint_path = rospy.get_param(
+            '~models/yolo_checkpoint',
+            rospy.get_param('~yolo_checkpoint', config.get('yolo_checkpoint', '')),
+        )
+        self.yolo_iou = float(
+            rospy.get_param('~models/yolo_iou', rospy.get_param('~yolo_iou', config.get('yolo_iou', 0.7)))
         )
 
-        # 初始化语义检测器（无SAM版本）
+        self.dino_config_path = None
+        self.dino_checkpoint_path = None
+
+        if self.detector_type in {'grounding_dino', 'dino'}:
+            # 读取 GroundingDINO 模型配置/权重路径（优先参数服务器）
+            default_dino_config = config.get('groundingdino_config')
+            default_dino_ckpt = config.get('groundingdino_checkpoint')
+            self.dino_config_path = rospy.get_param('~groundingdino_config', default_dino_config)
+            self.dino_checkpoint_path = rospy.get_param('~groundingdino_checkpoint', default_dino_ckpt)
+
+            if not self.dino_config_path or not self.dino_checkpoint_path:
+                raise ValueError(
+                    "[ObjDetNode] GroundingDINO config/checkpoint path missing; "
+                    "ensure parameters '~groundingdino_config' and '~groundingdino_checkpoint' are set."
+                )
+
+            print(
+                "[ObjDetNode] Using GroundingDINO paths:\n"
+                f"  config: {self.dino_config_path}\n"
+                f"  checkpoint: {self.dino_checkpoint_path}"
+            )
+        else:
+            print(
+                "[ObjDetNode] Using YOLO-World paths:\n"
+                f"  checkpoint: {self.yolo_checkpoint_path}\n"
+                f"  iou: {self.yolo_iou}"
+            )
+
+        # 初始化语义检测器（接口保持不变：detect() -> {bbox, confidence, observations}）
         print("\n[Init] Loading SemanticDetector model...")
         self.semantic_detector = SemanticDetector(
-            config_path=self.dino_config_path,
-            checkpoint_path=self.dino_checkpoint_path,
+            detector_type=self.detector_type,
+            yolo_checkpoint=self.yolo_checkpoint_path,
+            yolo_iou=self.yolo_iou,
+            config_path=self.dino_config_path or config.get('groundingdino_config'),
+            checkpoint_path=self.dino_checkpoint_path or config.get('groundingdino_checkpoint'),
             box_threshold=config.get('box_threshold', 0.35),
             text_threshold=config.get('text_threshold', 0.30)
         )
@@ -1335,6 +1361,18 @@ def main():
         'auto_shutdown_when_idle': rospy.get_param('~shutdown/auto_when_idle', False),
 
         # Models
+        'detector_type': rospy.get_param(
+            '~models/detector_type',
+            rospy.get_param('~detector_type', 'yolo_world'),
+        ),
+        'yolo_checkpoint': rospy.get_param(
+            '~models/yolo_checkpoint',
+            rospy.get_param('~yolo_checkpoint', '/media/muye/APP/Ubuntu/model/yolov8l-world.pt'),
+        ),
+        'yolo_iou': rospy.get_param(
+            '~models/yolo_iou',
+            rospy.get_param('~yolo_iou', 0.7),
+        ),
         'groundingdino_config': rospy.get_param(
             '~models/groundingdino_config',
             '/home/muye/catkin_ws/GSA_goal/GroundingDINO/groundingdino/config/GroundingDINO_SwinT_OGC.py',

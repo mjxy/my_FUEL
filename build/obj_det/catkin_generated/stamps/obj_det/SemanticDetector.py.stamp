@@ -3,6 +3,7 @@ import sys
 import cv2
 import numpy as np
 import torch
+from typing import Optional, List
 
 try:
     import rospy
@@ -39,6 +40,9 @@ class SemanticDetector:
     def __init__(
         self,
         config=None,
+        detector_type: str = "yolo_world",
+        yolo_checkpoint: Optional[str] = None,
+        yolo_iou: float = 0.7,
         config_path="/home/muye/catkin_ws/GSA_goal/GroundingDINO/groundingdino/config/GroundingDINO_SwinT_OGC.py",
         checkpoint_path="/home/muye/catkin_ws/GSA_goal/models/groundingdino_swint_ogc.pth",
         box_threshold=0.75,
@@ -59,10 +63,21 @@ class SemanticDetector:
         self.allow_cpu_fallback = True
         self.model_config_path = config_path
         self.model_checkpoint_path = checkpoint_path
+        self.detector_type = str(detector_type or "").strip().lower() or "yolo_world"
+        self.yolo_checkpoint = yolo_checkpoint
+        self.yolo_iou = float(yolo_iou)
+        self._yolo_last_classes: Optional[List[str]] = None
 
         if config is not None:
             if not isinstance(config, dict):
                 raise TypeError("config must be a dict if provided")
+            detector_type = config.get('detector_type', config.get('semantic_detector_type', detector_type))
+            if detector_type is not None:
+                self.detector_type = str(detector_type).strip().lower()
+            yolo_checkpoint = config.get('yolo_checkpoint', config.get('yolo_world_checkpoint', yolo_checkpoint))
+            if yolo_checkpoint is not None:
+                self.yolo_checkpoint = yolo_checkpoint
+            self.yolo_iou = float(config.get('yolo_iou', config.get('yolo_iou_threshold', self.yolo_iou)))
             config_path = config.get(
                 'groundingdino_config',
                 config.get('config_path', config.get('model_config_path', config_path)),
@@ -118,8 +133,14 @@ class SemanticDetector:
         # 统计信息
         self.stats = {
             'dino_detections': 0,
+            'yolo_detections': 0,
             'frames_processed': 0
         }
+
+        if self.detector_type in {"yolo_world", "yolo", "yoloworld"}:
+            ckpt = (self.yolo_checkpoint or os.environ.get('OBJ_DET_YOLO_CHECKPOINT', '').strip())
+            if not ckpt:
+                self.detector_type = "grounding_dino"
 
         self._load_model()
 
@@ -143,6 +164,13 @@ class SemanticDetector:
             }
         """
         self.stats['frames_processed'] += 1
+
+        if self.detector_type in {"yolo_world", "yolo", "yoloworld"}:
+            return self._detect_yolo(
+                data_input=data_input,
+                target_label=target_label,
+                obj_center_selector=obj_center_selector,
+            )
         
         rgb_image = data_input.color
         depth_image = data_input.depth
@@ -308,6 +336,178 @@ class SemanticDetector:
 
         return result
 
+    def _detect_yolo(self, data_input, target_label, obj_center_selector=None):
+        rgb_image = data_input.color
+        depth_image = data_input.depth
+        pose = data_input.pose
+        timestamp = data_input.time_stamp
+
+        if not isinstance(rgb_image, np.ndarray):
+            print("Error: rgb_image must be a numpy array")
+            return {
+                'bbox': None,
+                'confidence': 0.0,
+                'observations': []
+            }
+
+        if len(rgb_image.shape) == 3 and rgb_image.shape[2] == 3:
+            image_bgr = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2BGR)
+        else:
+            image_bgr = rgb_image
+
+        if hasattr(self.model, "set_classes"):
+            desired = [str(target_label)]
+            if self._yolo_last_classes != desired:
+                try:
+                    self.model.set_classes(desired)
+                    self._yolo_last_classes = desired
+                except Exception:
+                    self._yolo_last_classes = None
+
+        try:
+            results = self.model.predict(
+                source=image_bgr,
+                conf=float(self.box_threshold),
+                iou=float(self.yolo_iou),
+                verbose=False,
+                device=self.device.type,
+            )
+        except torch.cuda.OutOfMemoryError as oom:
+            if self._handle_cuda_oom(oom):
+                results = self.model.predict(
+                    source=image_bgr,
+                    conf=float(self.box_threshold),
+                    iou=float(self.yolo_iou),
+                    verbose=False,
+                    device=self.device.type,
+                )
+            else:
+                raise
+
+        if not results:
+            return {
+                'bbox': None,
+                'confidence': 0.0,
+                'observations': []
+            }
+
+        res = results[0]
+        if res.boxes is None or len(res.boxes) == 0:
+            return {
+                'bbox': None,
+                'confidence': 0.0,
+                'observations': []
+            }
+
+        boxes = res.boxes.xyxy.detach().cpu().numpy()
+        confidences = res.boxes.conf.detach().cpu().numpy()
+
+        keep = np.array(confidences) >= float(self.box_threshold)
+        boxes = boxes[keep]
+        confidences = np.array(confidences)[keep]
+
+        if len(boxes) == 0:
+            return {
+                'bbox': None,
+                'confidence': 0.0,
+                'observations': []
+            }
+
+        h, w = rgb_image.shape[:2]
+        image_area = float(max(1, h * w))
+        box_w = np.clip(boxes[:, 2] - boxes[:, 0], a_min=0, a_max=None)
+        box_h = np.clip(boxes[:, 3] - boxes[:, 1], a_min=0, a_max=None)
+        box_area = box_w * box_h
+        area_ratio = box_area / image_area
+
+        valid_mask = area_ratio < self.max_bbox_ratio
+        if not np.any(valid_mask):
+            print(
+                f"[YOLO] All detections rejected (area_ratio >= {self.max_bbox_ratio:.2f}) "
+                f"(ts={timestamp})"
+            )
+            return {
+                'bbox': None,
+                'confidence': 0.0,
+                'observations': []
+            }
+
+        boxes = boxes[valid_mask]
+        confidences = confidences[valid_mask]
+
+        box_w = np.clip(boxes[:, 2] - boxes[:, 0], a_min=0, a_max=None)
+        box_h = np.clip(boxes[:, 3] - boxes[:, 1], a_min=0, a_max=None)
+        max_width = float(max(1, w))
+        max_height = float(max(1, h))
+        oversized_mask = (box_w / max_width) < 0.98
+        oversized_mask &= (box_h / max_height) < 0.98
+
+        if not np.any(oversized_mask):
+            print(
+                f"[YOLO] All detections rejected (bbox width/height >= 98% of image) "
+                f"(ts={timestamp})"
+            )
+            return {
+                'bbox': None,
+                'confidence': 0.0,
+                'observations': []
+            }
+
+        boxes = boxes[oversized_mask]
+        confidences = confidences[oversized_mask]
+
+        box_w = np.clip(boxes[:, 2] - boxes[:, 0], a_min=0, a_max=None)
+        box_h = np.clip(boxes[:, 3] - boxes[:, 1], a_min=0, a_max=None)
+        full_width = np.isclose(box_w, float(w), atol=1e-3)
+        full_height = np.isclose(box_h, float(h), atol=1e-3)
+        full_span_mask = ~(full_width | full_height)
+
+        if not np.any(full_span_mask):
+            print(
+                f"[YOLO] All detections rejected (full-width/height bbox) (ts={timestamp})"
+            )
+            return {
+                'bbox': None,
+                'confidence': 0.0,
+                'observations': []
+            }
+
+        boxes = boxes[full_span_mask]
+        confidences = confidences[full_span_mask]
+
+        self.stats['yolo_detections'] += 1
+
+        best_idx = int(np.argmax(confidences))
+        best_box = boxes[best_idx]
+        best_confidence = float(confidences[best_idx])
+
+        print(
+            f"[YOLO] Detected '{target_label}' n={len(boxes)} max_conf={best_confidence:.3f} "
+            f"bbox={best_box.astype(int).tolist()} (ts={timestamp})"
+        )
+
+        result = {
+            'bbox': best_box,
+            'confidence': best_confidence,
+            'observations': []
+        }
+
+        if obj_center_selector is not None:
+            observations = obj_center_selector.compute_observations(
+                bbox=best_box,
+                confidence=best_confidence,
+                rgb_image=rgb_image,
+                depth_image=depth_image,
+                pose=pose,
+                timestamp=timestamp,
+                class_id=0,
+                target_label=target_label,
+                debug=False
+            )
+            result['observations'] = observations
+
+        return result
+
     def print_statistics(self):
         """打印统计信息"""
         print("\n" + "=" * 60)
@@ -315,6 +515,10 @@ class SemanticDetector:
         print("=" * 60)
 
     def _load_model(self):
+        if self.detector_type in {"yolo_world", "yolo", "yoloworld"}:
+            self._load_yolo_model()
+            return
+
         print(f"Loading GroundingDINO model on {self.device}...")
         self.model = Model(
             model_config_path=self.model_config_path,
@@ -322,6 +526,29 @@ class SemanticDetector:
             device=self.device.type
         )
         print(f"GroundingDINO model loaded successfully on {self.device}!")
+
+    def _load_yolo_model(self):
+        from pathlib import Path
+
+        ckpt = self.yolo_checkpoint or os.environ.get('OBJ_DET_YOLO_CHECKPOINT', '').strip()
+        if not ckpt:
+            raise ValueError(
+                "YOLO checkpoint path missing; set 'yolo_checkpoint' (config/models) or OBJ_DET_YOLO_CHECKPOINT."
+            )
+        if not Path(ckpt).exists():
+            raise FileNotFoundError(f"YOLO checkpoint not found: {ckpt}")
+
+        from ultralytics import YOLO
+
+        print(f"Loading YOLO model from {ckpt} on {self.device}...")
+        self.model = YOLO(ckpt)
+        if hasattr(self.model, "model") and self.model.model is not None:
+            try:
+                self.model.model.to(self.device)
+            except Exception:
+                pass
+        self._yolo_last_classes = None
+        print(f"YOLO model loaded successfully on {self.device}!")
 
     def _switch_device(self, target_device: str):
         if self.device.type == target_device:

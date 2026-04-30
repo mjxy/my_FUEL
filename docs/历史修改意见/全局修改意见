@@ -1,0 +1,185 @@
+
+
+
+
+
+
+我已逐章通读 `@/home/muye/catkin_ws/FUEL9/docs/第一章.md`~`@/home/muye/catkin_ws/FUEL9/docs/第六章.md` 以及 `@/home/muye/catkin_ws/FUEL9/docs/符号定义表.md`。下面按严重程度给出系统性的审阅结论，并附修改建议。
+
+# 一、算法/领域规范层面的**明显错误或不规范**（必须修）
+
+## 1. 机体坐标系约定自相矛盾（严重）
+
+- `@/home/muye/catkin_ws/FUEL9/docs/符号定义表.md:34` 定义 **$z_B$ 轴垂直向下**（FRD/NED 机体系）；
+- 但 `@/home/muye/catkin_ws/FUEL9/docs/第二章.md:666` 的姿态控制律写作 $\mathbf{z}_B^{\text{des}} = \dfrac{\mathbf{a}_{\text{des}}+g\mathbf{e}_z}{\|\mathbf{a}_{\text{des}}+g\mathbf{e}_z\|}$，该式成立的前提是 $\mathbf{z}_B$ **向上**（FLU 机体系）；
+- `@/home/muye/catkin_ws/FUEL9/docs/第六章.md:15` 中 $m\dot{\mathbf{v}} = -mg\mathbf{e}_z + \mathbf{R}(\boldsymbol{\eta})f\mathbf{e}_z^B$ 也隐式假定 $\mathbf{e}_z^B$ 向上。
+
+**后果**：推导与符号表冲突，答辩时会被直接指出。
+**建议**：统一为 **FLU 机体系 + ENU 世界系**（PX4/Gazebo 的主流约定），把符号表 $z_B$ 改为"垂直向上"。
+
+## 2. 语义标签集合 $\mathcal{S}$ 规模全局不一致（严重）
+
+| 位置 | $|\mathcal{S}|$ | 取值 |
+|---|---|---|
+| `@/home/muye/catkin_ws/FUEL9/docs/第一章.md:34`、`@/home/muye/catkin_ws/FUEL9/docs/第四章.md:34` | **5** | 客厅/卧室/书房/厨房/健身房 |
+| `@/home/muye/catkin_ws/FUEL9/docs/第三章.md:78` | **8** | "当 $|\mathcal{S}|=8$, $M=500$, $N=5$" |
+| `@/home/muye/catkin_ws/FUEL9/docs/第三章.md:480` | **8** | 增加了厕所、阳台、其他 |
+| `@/home/muye/catkin_ws/FUEL9/docs/第三章.md:646` | **8** | $s_k \in \{1,\dots,8\}$ |
+| `@/home/muye/catkin_ws/FUEL9/docs/第三章.md:540` | **5** | Prompt 中"五选一：1-客厅…5-健身房" |
+| `@/home/muye/catkin_ws/FUEL9/docs/第六章.md`（各实验） | **5** | 与第一/四章一致 |
+
+**这是全论文最严重的硬矛盾**。建议统一为 **5 类**（与 `@/home/muye/catkin_ws/FUEL9/docs/第四章.md` 的双射 $\phi:\mathcal{L}\to\mathcal{S}$ 保持一致），将第三章 3.1.3、3.4.1、3.4.3 全部改为 $|\mathcal{S}|=|\mathcal{L}|=5$。
+
+## 3. 状态向量 $\mathbf{x}$ 定义在不同节之间漂移
+
+- `@/home/muye/catkin_ws/FUEL9/docs/第二章.md:11` 初始状态 $\mathbf{x}_0=[\mathbf{p}_0^T,\mathbf{v}_0^T,\psi_0]^T$（含偏航角，$\mathbb{R}^7$）；
+- `@/home/muye/catkin_ws/FUEL9/docs/第二章.md:479` 路径搜索状态 $\mathbf{x}=[\mathbf{p}^T,\mathbf{v}^T]^T\in\mathbb{R}^6$；
+- `@/home/muye/catkin_ws/FUEL9/docs/第二章.md:491` 又写 $\mathbf{x}_0=[\mathbf{p}_0^T,\mathbf{v}_0^T,\mathbf{a}_0^T]^T$（$\mathbb{R}^9$）；
+- 符号表 L85 折衷写"$\mathbb{R}^6$ 或 $\mathbb{R}^7$"——仍未覆盖 $\mathbb{R}^9$。
+
+**建议**：在 2.1.2 之前加一段"约定：当上下文不含偏航时 $\mathbf{x}\in\mathbb{R}^6$；含偏航时 $\mathbf{x}\in\mathbb{R}^7$；Kinodynamic A\* 搜索中将加速度作为控制变量而非状态变量"。然后把 `@/home/muye/catkin_ws/FUEL9/docs/第二章.md:491` 的 $\mathbf{a}_0$ 从状态定义中拿出，改写成"附加的加速度初值 $\mathbf{a}_0$（用于平滑起点）"。
+
+## 4. 地图更新参数前后不统一
+
+| 参数 | 第二章 | 第六章（实验实际） |
+|---|---|---|
+| $p_{\text{hit}}$ | 0.70（`第二章:355`） | **0.65**（`第六章:62`） |
+| $p_{\text{miss}}$ | 0.35 | 0.35 |
+| $p_{\text{occ}}$ 阈值 | 0.80（`第二章:369`） | **0.95** |
+| $p_{\text{free}}$ 阈值 | 0.12 | **0.90** |
+
+**建议**：将第二章改为"**典型/默认取值**为 $p_{\text{hit}}=0.7$…，本文实验中实际取值见 6.1.2"，避免硬性矛盾。或直接把第二章数值改成实验值。
+
+## 5. 第二章 2.4.3 公式重复/格式错乱
+
+`@/home/muye/catkin_ws/FUEL9/docs/第二章.md:618-619` 的"边界条件代价"连续出现**两遍**（第 4 项与第 5 项编号都是"边界条件代价"，公式完全重复），而且 619 行还出现了 `J**_**{\text{end}}` 这样的渲染错误（下划线被包成粗体）。
+
+**建议**：直接删除第 5 条重复项，并把所有 `**_**`、`\*` 改回标准 LaTeX `_`。
+
+## 6. "PID 位置-速度控制"命名不准确
+
+`@/home/muye/catkin_ws/FUEL9/docs/第二章.md:651` 把
+$\mathbf{a}_{\text{des}} = \mathbf{K}_p(\mathbf{p}_{\text{ref}}-\mathbf{p}) + \mathbf{K}_i\int(\mathbf{p}_{\text{ref}}-\mathbf{p})dt + \mathbf{K}_d(\mathbf{v}_{\text{ref}}-\mathbf{v}) + \mathbf{a}_{\text{ref}}$
+称为"PID 控制"——实则是**串级 P-PI（位置外环 P + 速度内环 PI）** 或前馈 PD+I，不是教科书意义上作用在单一误差上的 PID。且 678 行的稳定性分析 $\ddot{\mathbf{e}}+\mathbf{K}_d\dot{\mathbf{e}}+\mathbf{K}_p\mathbf{e}=\mathbf{0}$ 忽略了积分项，不严谨。
+
+**建议**：改名为"**基于前馈+PD 反馈的级联位置控制**"，稳定性分析注明"在无积分项近似下"。
+
+## 7. 第五章大量"当前实现"元注释出现在正文
+
+`@/home/muye/catkin_ws/FUEL9/docs/第五章.md:347` 之类的 `*注：当前实现中...*` 属于实现细节说明，按你的写作要求（"不要写实现细节"）应移到附录或删除。
+
+# 二、自相矛盾/阶段划分不一致（中等严重）
+
+## 8. 系统阶段数在各章不一致
+
+- `@/home/muye/catkin_ws/FUEL9/docs/第一章.md:62`：**6 阶段**（Stage 1 全局探索 → Stage 6 返航）；
+- `@/home/muye/catkin_ws/FUEL9/docs/第五章.md:77`：$\mathcal{S}=\{\text{STAGE}_1,\dots,\text{STAGE}_5\}$，**5 阶段**（缺返航）；
+- `@/home/muye/catkin_ws/FUEL9/docs/第六章.md` 6.2：**4 阶段模块验证**（Stage 1~4），且未涵盖 Stage 5 闭环控制。
+
+**建议**：在第一章 1.3.2 或符号表中明确"Stage 6 返航作为工程执行步骤，不包含新算法模块，故定量评估集中在 Stage 1-5"。然后把第六章 6.2 补上 **Stage 5 闭环精定位** 的独立验证小节（你在 5.3 节投入的篇幅不小，实验完全不提不合理）。
+
+## 9. 第四章匹配策略与 LLM 语义空间定义冲突
+
+- `@/home/muye/catkin_ws/FUEL9/docs/第四章.md:36`：$\phi:\mathcal{L}\to\mathcal{S}$ 是**双射**；
+- `@/home/muye/catkin_ws/FUEL9/docs/第四章.md:142`：示例 $(I_3,T_3) = (\text{"拿一下水杯"},(\text{cup},\bot))$，允许 $\ell=\bot$；
+- `@/home/muye/catkin_ws/FUEL9/docs/第四章.md:208`：异常处理策略把越界 $\ell$ 映射到最近有效值 $\ell'=\arg\min_{\ell_i\in\mathcal{L}}|\ell-\ell_i|$。
+
+"场所隐式"情形（$\bot$）与"映射到最近有效值"是两种互斥的处理逻辑，应二选一并统一到 6.4 节实验的"显式/隐式场所描述"分类上。
+
+# 三、符号统一性问题
+
+## 10. 同一符号多义
+
+| 符号 | 含义冲突 |
+|---|---|
+| $\mathcal{I}$ | 第四章 4.1.1 = 指令集合；符号表 L160 = 目标实例；第五章 5.2.4 = 目标实例 |
+| $\mathcal{S}$ | 第二章/第五章 = 状态集合；第三章/第四章 = 语义标签集合 |
+| $\mathcal{B}$ / $\mathbf{b}$ | $\mathcal{B}_k$ = 区域包围盒（第五章 5.1）；$\mathbf{b}$ = 2D 检测框（第五章 5.2.2）；$\mathbf{b}_{3D}$ = 3D 物体包围盒（第五章 5.2.3）——三者同源但字体/下标完全不统一 |
+| $\mathcal{R}$ | 第三章 = 区域集合；第五章 5.1 $\mathcal{R}_{\text{sem}}$ = 语义区域（集合/单数混用） |
+| $\mathcal{C}$ | 第二章 = frontier 簇；第五章 5.2.3 = DBSCAN 簇；第六章 6.1.4 = 覆盖率 $C_{\text{final}}$（大小写相近） |
+| $N$ | 遍地用作"轨迹点数 / 区域数 / 实验次数 / 体素数"——应加下标 |
+| $\mathbf{v}$ | 既指速度向量又指视点（第二章 2.2.2） |
+
+**建议**：写一个"全局符号冲突表"放在符号表末尾，对多义符号明确标注章节上下文；对冲突最严重的 $\mathcal{I}$（指令 vs 实例），建议把实例改成 $\mathcal{J}$ 或 $\mathbf{y}$。
+
+## 11. 公式中的 Markdown 转义错误（全局）
+
+第二、三、五章所有公式里大量出现 `p*0`、`L*{\min}`、`\mathbf{p}*i`、`\mathcal{F}*{\text{sem}}` 等。这是 `_` 被 Markdown 当作斜体起始字符转义成 `\*` 后的**渲染错误**，导致所有下标显示为斜体星号而非正确下标。
+
+**影响范围**：粗略估计超过 300 处。例如：
+- `@/home/muye/catkin_ws/FUEL9/docs/第五章.md:7`：`$\mathbf{p}*0$`、`$c*{\text{target}}$`
+- `@/home/muye/catkin_ws/FUEL9/docs/第二章.md:113`：`|\mathbf{p}_i - \mathbf{p}*v|`
+- `@/home/muye/catkin_ws/FUEL9/docs/第三章.md:147`：`\bar{\mathbf{p}}*k`
+
+**建议**：对第二~五章用批量替换（正则 `\*(\w)` → `_$1`，`\*\{` → `_{`），**必须**在上交前跑一遍。否则无论内容多好，导师第一眼就是公式乱码。
+
+# 四、文风/格式统一性问题
+
+## 12. 子节层级风格不统一
+
+- 第二章：`## 2.1.1 … ### 三维占据体素地图 ### 欧几里得符号距离场（ESDF）`（三级无编号）；
+- 第三章：`### 3.2.1 问题抽象与状态空间定义 **状态空间定义**: …`（三级有编号 + 粗体子项）；
+- 第四章：`### 4.1.1 输入空间定义`（三级全编号）；
+- 第五章：`### 5.1.2.1 语义区域的几何表示`（**四级**编号）；
+- 第六章（本次新写）：严格 `### 6.x.y` 三级编号 + 粗体小标题。
+
+**建议**：统一为"三级标题编号 + 粗体小项"的风格，第五章的四级编号下沉一级到粗体小项。
+
+## 13. 中英标点与公式中的逗号不统一
+
+- 正文中文用"，。；：？"；
+- 公式内则混用 `,` `\,` `\quad`，有时公式外也出现英文逗号。
+
+**建议**：正文严格用全角标点，公式内统一用 `\quad` 分隔多个条件。
+
+## 14. 第二章存在多处"对话残留"
+
+`@/home/muye/catkin_ws/FUEL9/docs/第二章.md:131` 出现 "我将结合FUEL项目代码，撰写第2.2节…让我先分析相关代码。" `@/home/muye/catkin_ws/FUEL9/docs/第二章.md:135`"好的，现在我已经充分理解了FUEL的frontier驱动探索策略。让我撰写第2.2节："
+
+第二、三、四章都有类似残留（`@/home/muye/catkin_ws/FUEL9/docs/第二章.md:131,135,307,310`、`@/home/muye/catkin_ws/FUEL9/docs/第三章.md:330,332,468,470`、`@/home/muye/catkin_ws/FUEL9/docs/第四章.md:58,60`、`@/home/muye/catkin_ws/FUEL9/docs/第五章.md:141,143,349,351`）。
+
+**建议**：全局搜索关键字"我将"、"让我"、"我来为你"、"好的，现在"、"你说得对"并删除。
+
+## 15. "通常取"、"典型值"、"约"等口语化在正式论文中过多
+
+例如 `@/home/muye/catkin_ws/FUEL9/docs/第五章.md`：$\theta_{\text{conf}}=0.5$（通常取）、$d_{\text{cluster}}$ 实验中设为 0.02 m（括号注）、$\alpha=0.3$（实验中设为）等。
+
+**建议**：把所有具体数值集中到第六章 6.1 节的"参数设置表"，前文只写符号，正文避免出现具体取值。
+
+## 16. 图表编号/引用不统一
+
+- 第六章用 `表 6-1`、`图 6-1`（短横线）；
+- 前五章完全没有图表编号引用；
+- 附录目前只有 `@/home/muye/catkin_ws/FUEL9/docs/附录A-Prompt示例集合.md`，没在正文引用。
+
+**建议**：第三、四、五章若有对应示意图，按 `图 3-x` / `图 4-x` / `图 5-x` 补全；第四章 4.2.2 需在 Prompt 设计处显式引用附录 A。
+
+# 五、小瑕疵（低优先级）
+
+- **第二章 2.3.1 射线投射点的缩放因子**：未说明深度图中 $s_{\text{depth}}$（单位换算）是在哪里归一化到米制，和 `@/home/muye/catkin_ws/FUEL9/docs/第五章.md:238` 的 $d(u,v)=\mathbf{I}_{\text{depth}}(u,v)/s_{\text{depth}}$ 不一致——建议前后统一到"深度图以米为单位，不再额外除系数"。
+- **第五章 5.2.4 综合相似度** $s = s_{\text{spatial}} + s_{\text{visual}}$ 未归一化到 $[0,1]$，阈值 $\theta_{\text{sim}}$ 的合理区间需说明。
+- **第五章 5.2.3 DBSCAN 参数** $\epsilon=0.02\,\text{m}$ 对 RGB-D 点云过小（典型取 0.05~0.1 m）；若实验中确实这样取，需注明"本实验目标物体表面点密度高故取 0.02 m"。
+- **第六章 6.1.3 IMU 噪声密度量纲**：$\sigma_g=1.87\times 10^{-4}$ 单位应为 $\text{rad}/\text{s}/\sqrt{\text{Hz}}$，$\sigma_a$ 单位为 $\text{m}/\text{s}^2/\sqrt{\text{Hz}}$，当前表达式省略了量纲。
+- **第三章 3.3.5** 九宫格螺旋顺序的数学表示过重，建议降级为脚注或实现附录。
+
+# 六、修改优先级清单
+
+强烈建议按以下顺序处理，前 3 项必须做：
+
+1. **`\*` → `_` 全局批量替换**（一次性修掉 300+ 处公式乱码）。
+2. **统一 $\mathcal{S}=5$ 类**（修改第三章 3.1.3、3.4.1、3.4.3、3.4.5 的所有"8"）。
+3. **统一机体坐标系为 FLU / $z_B$ 向上**（符号表 L34 + 第二章 2.4.4 校核）。
+4. 第二章 2.4.3 公式重复 + 名称"PID"改"级联位置控制"。
+5. 第一章 6 阶段 ↔ 第五章 5 状态 ↔ 第六章 4 模块 的阶段数自洽说明；给 Stage 5 闭环补 6.2.5 节实验。
+6. 全章删"我将/让我/好的"等对话残留。
+7. 数值参数集中到 6.1，前文只写符号。
+8. 符号冲突表（$\mathcal{I},\mathcal{S},\mathcal{B},\mathcal{R},\mathbf{v},N$）补到 `@/home/muye/catkin_ws/FUEL9/docs/符号定义表.md` 末尾。
+9. 子节编号层级与粗体小项风格全局统一。
+
+# 结论
+
+- **无根本性算法错误**：各章方法在领域内规范合理（FUEL 风格探索、分水岭+图论区域分割、GroundingDINO 开集检测、DBSCAN 离群滤除、EMA 多观测融合、SPL 评估指标等均为标准做法）。
+- **主要风险在"一致性"而非"正确性"**：语义类别数、坐标系约定、阶段数、状态向量维度这 4 处硬矛盾若不修改，答辩老师翻 5 分钟就能指出。
+- **公式乱码是致命门面问题**：必须优先修 `\*` 转义错误，否则整篇论文的"数学形式化表达"这一核心亮点会被视觉观感完全抵消。
+
+要我帮你跑批量脚本修复公式中的 `\*` → `_`、并顺手清除全部对话残留吗？

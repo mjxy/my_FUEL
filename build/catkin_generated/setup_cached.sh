@@ -7,5 +7,10 @@
 # new environment variables
 
 # modified environment variables
+export CMAKE_PREFIX_PATH="/home/muye/catkin_ws/FUEL9/devel:$CMAKE_PREFIX_PATH"
+export LD_LIBRARY_PATH="/home/muye/catkin_ws/FUEL9/devel/lib:$LD_LIBRARY_PATH"
+export PKG_CONFIG_PATH="/home/muye/catkin_ws/FUEL9/devel/lib/pkgconfig:$PKG_CONFIG_PATH"
 export PWD='/home/muye/catkin_ws/FUEL9/build'
-export ROS_PACKAGE_PATH='/home/muye/catkin_ws/FUEL9/src:/home/muye/catkin_ws3/BIM-Nav/catkin_ws/src:/opt/ros/noetic/share'
+export PYTHONPATH="/home/muye/catkin_ws/FUEL9/devel/lib/python3/dist-packages:$PYTHONPATH"
+export ROSLISP_PACKAGE_DIRECTORIES="/home/muye/catkin_ws/FUEL9/devel/share/common-lisp:$ROSLISP_PACKAGE_DIRECTORIES"
+export ROS_PACKAGE_PATH="/home/muye/catkin_ws/FUEL9/src:$ROS_PACKAGE_PATH"
